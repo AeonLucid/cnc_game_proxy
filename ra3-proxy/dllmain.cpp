@@ -20,10 +20,12 @@ found in the LICENSE file in the root directory of this source tree.
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <sstream>
 #include <regex>
+#include <vector>
 
 namespace sinks = boost::log::sinks;
 namespace keywords = boost::log::keywords;
@@ -736,6 +738,25 @@ bool setDetoursForShell() {
     return true;
 }
 
+static std::filesystem::path ResolveLogDirectory(const std::string& configuredDirectory)
+{
+    const DWORD size = ExpandEnvironmentStringsA(configuredDirectory.c_str(), nullptr, 0);
+    if (size > 1) {
+        std::vector<char> expanded(size);
+        const DWORD written = ExpandEnvironmentStringsA(configuredDirectory.c_str(), expanded.data(), size);
+        if (written > 0 && written <= size) {
+            std::string path(expanded.data());
+            if (path.find('%') == std::string::npos) return path;
+        }
+    }
+
+    char tempDirectory[MAX_PATH] = { 0 };
+    if (GetTempPathA(MAX_PATH, tempDirectory) > 0) {
+        return std::filesystem::path(tempDirectory) / "CncGameProxy" / "logs";
+    }
+    return {};
+}
+
 void InitLogging(const std::string& logPrefix)
 {
     using namespace std;
@@ -815,6 +836,19 @@ void InitLogging(const std::string& logPrefix)
 
     if (enableLogFile)
     {
+        const std::filesystem::path logDirectory = ResolveLogDirectory(config->logDirectory);
+        if (logDirectory.empty()) {
+            OutputDebugStringA("CncGameProxy: could not resolve the configured log directory.\n");
+            return;
+        }
+
+        std::error_code directoryError;
+        std::filesystem::create_directories(logDirectory, directoryError);
+        if (directoryError) {
+            OutputDebugStringA("CncGameProxy: could not create the configured log directory.\n");
+            return;
+        }
+
         const boost::posix_time::ptime timeLocal = boost::posix_time::second_clock::local_time();
         const auto facet = new boost::posix_time::time_facet("%Y-%m-%d_%H-%M-%S");
 
@@ -823,9 +857,12 @@ void InitLogging(const std::string& logPrefix)
         is.imbue(std::locale(is.getloc(), facet));
         is << timeLocal;
 
+        const std::filesystem::path logPath =
+            logDirectory / (boost::format("%1%_%2%.log") % logPrefix % is.str()).str();
+
         boost::shared_ptr<sinks::text_file_backend> file_backend =
             boost::make_shared<sinks::text_file_backend>(
-                keywords::file_name = (boost::format("%1%_%2%.log") % logPrefix % is.str()).str(),
+                keywords::file_name = logPath.string(),
                 keywords::rotation_size = 10 * 1024 * 1024, // Rotate when file reaches 10 MB
                 keywords::time_based_rotation = sinks::file::rotation_at_time_point(0, 0, 0) // Rotate daily at midnight
             );
@@ -839,6 +876,7 @@ void InitLogging(const std::string& logPrefix)
         file_sink->set_formatter(logFormat);
 
         logging::core::get()->add_sink(file_sink);
+        BOOST_LOG_TRIVIAL(info) << "File logging enabled: " << logPath.string();
     }
 }
 
@@ -864,7 +902,17 @@ DWORD WINAPI Main(LPVOID lpReserved) {
         }
     }
 
-    InitLogging(logPrefix);
+    // Logging failures must not prevent game startup.
+    try {
+        InitLogging(logPrefix);
+    }
+    catch (const std::exception& error) {
+        const std::string message = std::string("CncGameProxy: logging initialization failed: ") + error.what() + "\n";
+        OutputDebugStringA(message.c_str());
+    }
+    catch (...) {
+        OutputDebugStringA("CncGameProxy: logging initialization failed with an unknown error.\n");
+    }
     BOOST_LOG_NAMED_SCOPE("main");
 
     const auto config = &Config::GetInstance();

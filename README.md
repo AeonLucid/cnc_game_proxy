@@ -196,6 +196,7 @@ Then you need to add that to your config file as so `"login": "my_cool_pc",` and
 | debug | logDecryption | false | Log decrypted peerchat/master server traffic |
 | debug | logLevelConsole | 2 | Console log level (0-5) |
 | debug | logLevelFile | 1 | File log level (0-5) |
+| debug | logDirectory | `%LOCALAPPDATA%\\CncGameProxy\\logs` | Writable proxy log directory; environment variables are expanded |
 | patches | SSL | true | Enable SSL certificate patching |
 | patches | AuthKey | true | Bypass the GameSpy auth certificate check |
 | ra3bn | delegate | false | RA3 Battle.net: load the installed RA3BattleNet client (RA3 1.12 only) |

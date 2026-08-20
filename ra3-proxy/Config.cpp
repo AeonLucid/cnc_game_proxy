@@ -33,6 +33,7 @@ Config::Config()
 	logDecryption = pt.get("debug.logDecryption", false);
 	consoleLogLevel = pt.get("debug.logLevelConsole", static_cast<int>(boost::log::trivial::info));
 	fileLogLevel = pt.get("debug.logLevelFile", static_cast<int>(boost::log::trivial::debug));
+	logDirectory = pt.get<std::string>("debug.logDirectory", "%LOCALAPPDATA%\\CncGameProxy\\logs");
 
 	// Section - Patches
 	patchSSL = pt.get("patches.SSL", true);

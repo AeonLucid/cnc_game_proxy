@@ -4,7 +4,8 @@
         "createLog": true,
         "logDecryption": false,
         "logLevelConsole": 2,
-        "logLevelFile": 1
+        "logLevelFile": 1,
+        "logDirectory": "%LOCALAPPDATA%\\CncGameProxy\\logs"
     },
     "patches": {
         "SSL": true,

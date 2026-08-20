@@ -26,6 +26,7 @@ public:
 	bool logDecryption;
 	INT consoleLogLevel;
 	INT fileLogLevel;
+	std::string logDirectory;
 
 	/* Patches */
 	bool patchSSL;
