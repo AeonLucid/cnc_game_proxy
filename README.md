@@ -208,7 +208,7 @@ Then you need to add that to your config file as so `"login": "my_cool_pc",` and
 | proxy | listenPort | 18840 | Port that our proxy listens on. `18840` for RA3, `18760` for KW, `18310` for TW |
 | proxy | secure | false | Use SSL for proxy forwarding connection |
 | game | gameKey | "" | GameSpy encryption key, only needed for `logDecryption` |
-| game | peerchatPort | 0 | Port peerchat listens on. `0` tries 6667 then falls back to 16667 |
+| game | peerchatPort | 0 | Port peerchat listens on. `0` keeps the game's requested port |
 
 Hostname keys: `host`, `login`, `gpcm`, `peerchat`, `master`, `natneg`, `stats`, `sake`,
 `server`, `register`, `website`, `tos`. Servers that split the GameSpy browser roles

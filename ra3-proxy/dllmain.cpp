@@ -52,6 +52,10 @@ ShellExecuteW_t pShellExecuteW = nullptr;
 #define PORT_PEERCHAT_ALT 16667
 #define PORT_MASTER_SERVER 28910
 
+static bool isLoopbackAddress(const in_addr& address) {
+    return (ntohl(address.s_addr) & 0xff000000UL) == 0x7f000000UL;
+}
+
 HINSTANCE WINAPI detourShellExecuteW(HWND hwnd, LPCWSTR lpOperation, LPCWSTR lpFile, LPCWSTR lpParameters, LPCWSTR lpDirectory, INT nShowCmd) {
     BOOST_LOG_TRIVIAL(debug) << "ShellExecuteW()";
 
@@ -81,9 +85,8 @@ HINSTANCE WINAPI detourShellExecuteW(HWND hwnd, LPCWSTR lpOperation, LPCWSTR lpF
     return pShellExecuteW(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd);
 }
 
-std::atomic<bool> useAltPeerChatPort(false);
 int WSAAPI detourConnect(SOCKET s, const sockaddr* name, int namelen) {
-    sockaddr_in* addr_in = (sockaddr_in*)name;
+    const sockaddr_in* addr_in = reinterpret_cast<const sockaddr_in*>(name);
 
     if (addr_in->sin_family == AF_INET) {
         char destIp[INET_ADDRSTRLEN];
@@ -97,26 +100,45 @@ int WSAAPI detourConnect(SOCKET s, const sockaddr* name, int namelen) {
         int port = ntohs(addr_in->sin_port);
         if (port == PORT_PEERCHAT) {
             const USHORT configuredPort = Config::GetInstance().peerchatPort;
-            if (configuredPort != 0) {
+            sockaddr_in target = *addr_in;
+            bool redirected = false;
+
+            if (configuredPort != 0 && configuredPort != port) {
                 // Server told us where peerchat lives, so skip the probe. RA3BN
                 // closes 6667 outright, which would cost a failed connect() here.
+                target.sin_port = htons(configuredPort);
+                redirected = true;
                 BOOST_LOG_TRIVIAL(debug) << "Using configured peer chat port " << configuredPort;
-                addr_in->sin_port = htons(configuredPort);
             }
-            else if (useAltPeerChatPort) {
-                BOOST_LOG_TRIVIAL(info) << "Using alt peer chat port";
-                addr_in->sin_port = htons(PORT_PEERCHAT_ALT);
-            }
-            else {
-                int result = pConnect(s, name, namelen);
-                if (result == SOCKET_ERROR) {
-                    BOOST_LOG_TRIVIAL(info) << "Switching to alt peer chat port";
-                    useAltPeerChatPort = true;
-                    addr_in->sin_port = htons(PORT_PEERCHAT_ALT);
-                    result = pConnect(s, name, namelen);
+
+            // A LAN-bound socket cannot connect to loopback (WSAEADDRNOTAVAIL).
+            if (isLoopbackAddress(target.sin_addr)) {
+                sockaddr_in localAddr{};
+                int localAddrSize = sizeof(localAddr);
+                if (getsockname(s, reinterpret_cast<sockaddr*>(&localAddr), &localAddrSize) == 0) {
+                    if (localAddr.sin_addr.s_addr != INADDR_ANY && !isLoopbackAddress(localAddr.sin_addr)) {
+                        char localIp[INET_ADDRSTRLEN];
+                        inet_ntop(AF_INET, &localAddr.sin_addr, localIp, INET_ADDRSTRLEN);
+                        target.sin_addr = localAddr.sin_addr;
+                        redirected = true;
+                        BOOST_LOG_TRIVIAL(debug) << "Using bound local address " << localIp
+                            << " for Peerchat loopback redirection";
+                    }
                 }
-                return result;
             }
+
+            const sockaddr* connectAddress = redirected
+                ? reinterpret_cast<const sockaddr*>(&target)
+                : name;
+            const int connectAddressLength = redirected ? sizeof(target) : namelen;
+            const int result = pConnect(s, connectAddress, connectAddressLength);
+            if (result == SOCKET_ERROR) {
+                const int lastError = WSAGetLastError();
+                BOOST_LOG_TRIVIAL(warning) << "Peerchat connect returned SOCKET_ERROR, WSA error "
+                    << lastError << ", namelen " << connectAddressLength;
+                WSASetLastError(lastError);
+            }
+            return result;
         }
     }
 
